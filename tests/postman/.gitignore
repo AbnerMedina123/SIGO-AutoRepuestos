@@ -1,0 +1,7 @@
+# Artefactos, entornos con claves y manifiestos de Newman: no se versionan.
+# (Newman tiene vulnerabilidades conocidas en sus dependencias; ver README.md)
+node_modules/
+reports/
+*.postman_environment.json
+package.json
+package-lock.json

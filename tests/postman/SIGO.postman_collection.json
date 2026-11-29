@@ -1,0 +1,2149 @@
+{
+  "info": {
+    "name": "SIGO Autorepuestos - Pruebas de API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Pruebas de API de SIGO Autorepuestos.\n\n**Carpeta 1 - Supabase local:** pruebas de integración (RLS, Auth, checkout, roles). ESCRIBE datos, por eso solo debe apuntar al Supabase LOCAL (Docker). Limpia lo que crea.\n\n**Carpeta 2 - Produccion:** solo lecturas y escrituras que DEBEN ser rechazadas. Si una escritura fuera aceptada, la prueba falla (y habría dejado una fila).\n\n**Carpeta 3 - Netlify:** cabeceras de seguridad y rutas públicas del sitio.\n\nVariables del entorno: baseUrl, anonKey, secretKey (locales); prodUrl, prodKey (producción, clave publishable); siteUrl. No pongas claves de producción en baseUrl/secretKey."
+  },
+  "variable": [
+    {
+      "key": "runId",
+      "value": ""
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('runId')) { pm.collectionVariables.set('runId', Date.now().toString(36)); }"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1 - Supabase local",
+      "description": "Escribe y borra datos. SOLO contra el Supabase local.",
+      "item": [
+        {
+          "name": "1.01 Auth: servicio disponible",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/v1/health"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Una ejecución nueva = identificadores nuevos.",
+                  "const run = Date.now().toString(36);",
+                  "pm.collectionVariables.set('runId', run);",
+                  "pm.collectionVariables.set('testPassword', 'Prueba-Postman-' + run + '!');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Auth (GoTrue) responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().name).to.eql('GoTrue');",
+                  "});",
+                  "pm.test(\"La URL base es LOCAL (no producción)\", function () {",
+                  "  const u = pm.variables.replaceIn('{{baseUrl}}');",
+                  "  pm.expect(u).to.match(/^http:\\/\\/(127\\.0\\.0\\.1|localhost)/);",
+                  "});",
+                  "pm.test(\"Responde en menos de 3000 ms\", function () {",
+                  "  pm.expect(pm.response.responseTime).to.be.below(3000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.02 Anónimo lee categories",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/categories?select=id&limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 y lista\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});",
+                  "pm.test(\"Responde en menos de 3000 ms\", function () {",
+                  "  pm.expect(pm.response.responseTime).to.be.below(3000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.03 Anónimo lee products",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/products?select=id&limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 y lista\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.04 Anónimo NO puede crear un producto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-anon\",\n  \"name\": \"no debe crearse\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): insertar en products como anónimo\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.05 Anónimo NO puede crear una categoría",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-cat\",\n  \"name\": \"no debe crearse\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): insertar en categories como anónimo\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.06 Checkout: cliente válido se acepta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"C-sit-pm-{{runId}}-ok\",\n  \"first_name\": \"Prueba\",\n  \"last_name\": \"Postman\",\n  \"email\": \"pm@example.test\",\n  \"phone\": \"45752892\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Cliente creado (201)\", function () {",
+                  "  pm.expect([201]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.07 Cliente \"inactive\" se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"C-sit-pm-{{runId}}-s\",\n  \"first_name\": \"A\",\n  \"last_name\": \"B\",\n  \"email\": \"c@example.test\",\n  \"phone\": \"1\",\n  \"status\": \"inactive\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): cliente con status distinto de active\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.08 Cliente con pedidos precargados se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"C-sit-pm-{{runId}}-o\",\n  \"first_name\": \"A\",\n  \"last_name\": \"B\",\n  \"email\": \"c@example.test\",\n  \"phone\": \"1\",\n  \"orders\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): cliente con orders > 0\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.09 Checkout: pedido válido se acepta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-ok\",\n  \"customer_name\": \"Cliente de prueba Postman\",\n  \"subtotal\": 100,\n  \"discount\": 0,\n  \"shipping\": 15,\n  \"total\": 115,\n  \"payment_method\": \"Pedido por WhatsApp\",\n  \"delivery_method\": \"Entrega a domicilio\",\n  \"status\": \"Pending\",\n  \"address\": \"Zona 1, Guatemala\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Pedido creado (201)\", function () {",
+                  "  pm.expect([201]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.10 Checkout: renglón válido sobre ese pedido se acepta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/order_items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"sit-pm-{{runId}}-ok\",\n  \"product_name\": \"Producto de prueba\",\n  \"product_code\": \"SIT-PM-001\",\n  \"quantity\": 1,\n  \"unit_price\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Renglón creado (201)\", function () {",
+                  "  pm.expect([201]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.11 Pedido con estado \"Delivered\" se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-delivered\",\n  \"customer_name\": \"Cliente de prueba Postman\",\n  \"subtotal\": 100,\n  \"discount\": 0,\n  \"shipping\": 15,\n  \"total\": 115,\n  \"payment_method\": \"Pedido por WhatsApp\",\n  \"delivery_method\": \"Entrega a domicilio\",\n  \"status\": \"Delivered\",\n  \"address\": \"Zona 1, Guatemala\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): estado distinto de Pending\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.12 Pedido con total incoherente se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-total\",\n  \"customer_name\": \"Cliente de prueba Postman\",\n  \"subtotal\": 100,\n  \"discount\": 0,\n  \"shipping\": 15,\n  \"total\": 1,\n  \"payment_method\": \"Pedido por WhatsApp\",\n  \"delivery_method\": \"Entrega a domicilio\",\n  \"status\": \"Pending\",\n  \"address\": \"Zona 1, Guatemala\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): total ≠ subtotal + envío\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.13 Pedido con subtotal negativo se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-neg\",\n  \"customer_name\": \"Cliente de prueba Postman\",\n  \"subtotal\": -5,\n  \"discount\": 0,\n  \"shipping\": 15,\n  \"total\": 10,\n  \"payment_method\": \"Pedido por WhatsApp\",\n  \"delivery_method\": \"Entrega a domicilio\",\n  \"status\": \"Pending\",\n  \"address\": \"Zona 1, Guatemala\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): subtotal negativo\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.14 Pedido con descuento se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-desc\",\n  \"customer_name\": \"Cliente de prueba Postman\",\n  \"subtotal\": 100,\n  \"discount\": 50,\n  \"shipping\": 15,\n  \"total\": 65,\n  \"payment_method\": \"Pedido por WhatsApp\",\n  \"delivery_method\": \"Entrega a domicilio\",\n  \"status\": \"Pending\",\n  \"address\": \"Zona 1, Guatemala\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): descuento distinto de 0\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.15 Pedido con dirección de 501 caracteres se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-largo\",\n  \"customer_name\": \"Cliente de prueba Postman\",\n  \"subtotal\": 100,\n  \"discount\": 0,\n  \"shipping\": 15,\n  \"total\": 115,\n  \"payment_method\": \"Pedido por WhatsApp\",\n  \"delivery_method\": \"Entrega a domicilio\",\n  \"status\": \"Pending\",\n  \"address\": \"{{longAddress}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('longAddress', 'x'.repeat(501));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): dirección más larga que 500 caracteres\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.16 Renglón sobre un pedido inexistente se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/order_items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"sit-pm-{{runId}}-no-existe\",\n  \"product_name\": \"Producto de prueba\",\n  \"product_code\": \"SIT-PM-001\",\n  \"quantity\": 1,\n  \"unit_price\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): pedido inexistente\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.17 Renglón con cantidad 0 se rechaza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/order_items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"sit-pm-{{runId}}-ok\",\n  \"product_name\": \"Producto de prueba\",\n  \"product_code\": \"SIT-PM-001\",\n  \"quantity\": 0,\n  \"unit_price\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): cantidad 0\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.18 La clave secreta SÍ ve el pedido (la fila existe)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders?id=eq.sit-pm-{{runId}}-ok&select=id,status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"La fila existe y está Pending\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const rows = pm.response.json();",
+                  "  pm.expect(rows).to.have.lengthOf(1);",
+                  "  pm.expect(rows[0].status).to.eql('Pending');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.19 Anónimo NO ve ese pedido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders?id=eq.sit-pm-{{runId}}-ok&select=id"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lista vacía: RLS oculta los pedidos al anónimo\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.20 Anónimo NO ve clientes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/customers?id=like.C-sit-pm-{{runId}}*&select=id"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lista vacía: RLS oculta los clientes al anónimo\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.21 Registro de un usuario (Auth)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/v1/signup",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sit-pm-{{runId}}-cliente@example.test\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Cuenta creada con sesión (200)\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.access_token).to.be.a('string').and.not.empty;",
+                  "  pm.collectionVariables.set('userToken', j.access_token);",
+                  "  pm.collectionVariables.set('userId', j.user.id);",
+                  "});",
+                  "pm.test(\"Responde en menos de 3000 ms\", function () {",
+                  "  pm.expect(pm.response.responseTime).to.be.below(3000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.22 is_admin() = false para un usuario común",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/rpc/is_admin",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"is_admin devuelve false\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.23 Usuario común NO puede escribir el catálogo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-user\",\n  \"name\": \"no debe crearse\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): insertar en products sin ser admin\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.24 Usuario común NO puede auto-promoverse a admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/admins",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{userId}}\",\n  \"email\": \"sit-pm-{{runId}}-cliente@example.test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): insertar en admins\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.25 Preparación: crear la cuenta del administrador de prueba",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/v1/admin/users",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sit-pm-{{runId}}-admin@example.test\",\n  \"password\": \"{{testPassword}}\",\n  \"email_confirm\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Cuenta creada\", function () {",
+                  "  pm.expect([200, 201]).to.include(pm.response.code);",
+                  "  pm.collectionVariables.set('adminId', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.26 Preparación: registrarla en public.admins",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/admins",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{adminId}}\",\n  \"email\": \"sit-pm-{{runId}}-admin@example.test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Fila en admins creada (201)\", function () {",
+                  "  pm.expect([201]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.27 El administrador inicia sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/v1/token?grant_type=password",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sit-pm-{{runId}}-admin@example.test\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Sesión obtenida (200) con token\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const tok = pm.response.json().access_token;",
+                  "  pm.expect(tok).to.be.a('string').and.not.empty;",
+                  "  pm.collectionVariables.set('adminToken', tok);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.27b Una contraseña incorrecta es rechazada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/v1/token?grant_type=password",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sit-pm-{{runId}}-admin@example.test\",\n  \"password\": \"clave-equivocada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazada (400) y sin token\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.access_token).to.be.undefined;",
+                  "  pm.expect(j.error_code || j.error).to.match(/invalid_credentials|invalid_grant/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.28 is_admin() = true para el administrador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/rpc/is_admin",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"is_admin devuelve true\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.29 El administrador SÍ crea un producto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"sit-pm-{{runId}}-prod\",\n  \"name\": \"Producto de prueba Postman\",\n  \"price\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Producto creado (201)\", function () {",
+                  "  pm.expect([201]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.30 Ese producto es visible públicamente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{anonKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/products?id=eq.sit-pm-{{runId}}-prod&select=id,name"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"El anónimo lo ve\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.have.lengthOf(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.31 El administrador SÍ lee pedidos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anonKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders?id=eq.sit-pm-{{runId}}-ok&select=id"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Ve el pedido de la prueba\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.have.lengthOf(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.32 Limpieza: borrar pedidos de la prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders?id=like.sit-pm-{{runId}}*"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Pedidos borrados\", function () {",
+                  "  pm.expect([200,204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.33 Limpieza: borrar clientes de la prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/customers?id=like.C-sit-pm-{{runId}}*"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Clientes borrados\", function () {",
+                  "  pm.expect([200,204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.34 Limpieza: borrar productos de la prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/products?id=like.sit-pm-{{runId}}*"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Productos borrados\", function () {",
+                  "  pm.expect([200,204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.35 Limpieza: borrar la cuenta de administrador",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/v1/admin/users/{{adminId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Cuenta de admin borrada\", function () {",
+                  "  pm.expect([200,204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.36 Limpieza: borrar la cuenta de usuario",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/v1/admin/users/{{userId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Cuenta de usuario borrada\", function () {",
+                  "  pm.expect([200,204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.37 Verificación: no quedaron pedidos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/orders?id=like.sit-pm-{{runId}}*&select=id"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Sin residuos en orders\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.38 Verificación: no quedaron clientes ni productos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{secretKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/rest/v1/customers?id=like.C-sit-pm-{{runId}}*&select=id"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Sin residuos en customers\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array').that.is.empty;",
+                  "});",
+                  "pm.sendRequest({",
+                  "  url: pm.variables.replaceIn('{{baseUrl}}') + '/rest/v1/products?id=like.sit-pm-' + pm.collectionVariables.get('runId') + '*&select=id',",
+                  "  method: 'GET',",
+                  "  header: { apikey: pm.variables.get('secretKey') }",
+                  "}, function (err, res) {",
+                  "  pm.test('Sin residuos en products', function () {",
+                  "    pm.expect(err).to.be.null;",
+                  "    pm.expect(res.json()).to.be.an('array').that.is.empty;",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 - Produccion (solo lectura y rechazos)",
+      "description": "Solo lecturas y escrituras que deben ser rechazadas.",
+      "item": [
+        {
+          "name": "2.01 Producción: el anónimo lee categories",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/categories?select=id&limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 y lista\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});",
+                  "pm.test(\"La URL es producción (supabase.co)\", function () {",
+                  "  pm.expect(pm.variables.replaceIn('{{prodUrl}}')).to.include('.supabase.co');",
+                  "});",
+                  "pm.test(\"Responde en menos de 5000 ms\", function () {",
+                  "  pm.expect(pm.response.responseTime).to.be.below(5000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.02 Producción: el anónimo lee products",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/products?select=id&limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 y lista\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.03 Producción: el anónimo NO ve pedidos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/orders?select=id&limit=5",
+            "description": "Una lista vacía puede significar \"RLS oculta las filas\" o \"tabla vacía\". En producción existen pedidos reales, así que aquí significa lo primero."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lista vacía para el anónimo (RLS)\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.04 Producción: el anónimo NO ve clientes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/customers?select=id&limit=5"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lista vacía para el anónimo (RLS)\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.05 Producción: escritura anónima en products es rechazada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/products",
+            "description": "Si esta petición fuera ACEPTADA crearía una fila real en producción. La prueba falla en ese caso.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"postman-rechazo-products\",\n  \"name\": \"no debe crearse\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): insertar en products como anónimo\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.06 Producción: pedido con estado \"Delivered\" es rechazado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/orders",
+            "description": "Si esta petición fuera ACEPTADA crearía un pedido falso en producción. La prueba falla en ese caso.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"postman-rechazo-orders\",\n  \"customer_name\": \"rechazo\",\n  \"subtotal\": 10,\n  \"discount\": 0,\n  \"shipping\": 0,\n  \"total\": 10,\n  \"status\": \"Delivered\",\n  \"address\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): estado distinto de Pending\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.07 Producción: pedido con total incoherente es rechazado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"postman-rechazo-total\",\n  \"customer_name\": \"rechazo\",\n  \"subtotal\": 100,\n  \"discount\": 0,\n  \"shipping\": 0,\n  \"total\": 1,\n  \"status\": \"Pending\",\n  \"address\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): total ≠ subtotal + envío\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.08 Producción: renglón sobre pedido inexistente es rechazado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{prodKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{prodKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Prefer",
+                "value": "return=minimal"
+              }
+            ],
+            "url": "{{prodUrl}}/rest/v1/order_items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"postman-no-existe\",\n  \"product_name\": \"Producto de prueba\",\n  \"product_code\": \"SIT-PM-001\",\n  \"quantity\": 1,\n  \"unit_price\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rechazado por RLS (42501): pedido inexistente\", function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().code).to.eql('42501');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 - Netlify (cabeceras)",
+      "description": "Cabeceras de seguridad y rutas del sitio publicado.",
+      "item": [
+        {
+          "name": "3.01 Portada: responde y es la aplicación",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{siteUrl}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Es la SPA (contiene #root)\", function () {",
+                  "  pm.expect(pm.response.text()).to.include('id=\"root\"');",
+                  "});",
+                  "pm.test(\"Se sirve por HTTPS\", function () {",
+                  "  pm.expect(pm.variables.replaceIn('{{siteUrl}}')).to.match(/^https:\\/\\//);",
+                  "});",
+                  "pm.test(\"Responde en menos de 5000 ms\", function () {",
+                  "  pm.expect(pm.response.responseTime).to.be.below(5000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.02 Cabeceras de seguridad de la portada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{siteUrl}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function get(n) { return pm.response.headers.get(n) || ''; }",
+                  "pm.test(\"Strict-Transport-Security con max-age largo\", function () {",
+                  "  const v = get('Strict-Transport-Security');",
+                  "  pm.expect(v).to.include('max-age=');",
+                  "  pm.expect(parseInt(v.match(/max-age=(\\d+)/)[1], 10)).to.be.at.least(15552000);",
+                  "});",
+                  "pm.test(\"X-Frame-Options = DENY\", function () { pm.expect(get('X-Frame-Options').toUpperCase()).to.eql('DENY'); });",
+                  "pm.test(\"X-Content-Type-Options = nosniff\", function () { pm.expect(get('X-Content-Type-Options').toLowerCase()).to.eql('nosniff'); });",
+                  "pm.test(\"Referrer-Policy presente\", function () { pm.expect(get('Referrer-Policy')).to.not.be.empty; });",
+                  "pm.test(\"Cross-Origin-Opener-Policy = same-origin\", function () { pm.expect(get('Cross-Origin-Opener-Policy')).to.eql('same-origin'); });",
+                  "pm.test(\"Permissions-Policy desactiva cámara y micrófono\", function () {",
+                  "  const v = get('Permissions-Policy');",
+                  "  pm.expect(v).to.include('camera=()');",
+                  "  pm.expect(v).to.include('microphone=()');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.03 Content-Security-Policy",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{siteUrl}}/",
+            "description": "style-src conserva 'unsafe-inline' por decisión documentada (alerta media de ZAP aceptada); no se afirma aquí."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const csp = pm.response.headers.get('Content-Security-Policy') || '';",
+                  "const dir = (n) => (csp.split(';').map(s => s.trim()).find(d => d.startsWith(n + ' ')) || '');",
+                  "pm.test(\"CSP presente con default-src 'self'\", function () { pm.expect(dir('default-src')).to.include(\"'self'\"); });",
+                  "pm.test(\"script-src sin 'unsafe-inline' ni 'unsafe-eval'\", function () {",
+                  "  pm.expect(dir('script-src')).to.not.include(\"'unsafe-inline'\");",
+                  "  pm.expect(dir('script-src')).to.not.include(\"'unsafe-eval'\");",
+                  "});",
+                  "pm.test(\"object-src 'none'\", function () { pm.expect(dir('object-src')).to.include(\"'none'\"); });",
+                  "pm.test(\"frame-ancestors 'none' (anti clickjacking)\", function () { pm.expect(dir('frame-ancestors')).to.include(\"'none'\"); });",
+                  "pm.test(\"base-uri 'self'\", function () { pm.expect(dir('base-uri')).to.include(\"'self'\"); });",
+                  "pm.test(\"connect-src limita las conexiones (sin comodín total)\", function () {",
+                  "  const c = dir('connect-src').split(/\\s+/);",
+                  "  pm.expect(c).to.include(\"'self'\");",
+                  "  pm.expect(c).to.include('https://*.supabase.co');",
+                  "  pm.expect(c).to.not.include('*');",
+                  "  pm.expect(c).to.not.include('https:');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.04 Una ruta de la SPA no da 404 al recargar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{siteUrl}}/catalog"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 (redirección SPA de Netlify)\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Devuelve la aplicación\", function () { pm.expect(pm.response.text()).to.include('id=\"root\"'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.05 robots.txt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{siteUrl}}/robots.txt"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Enlaza el sitemap\", function () { pm.expect(pm.response.text()).to.include('Sitemap:'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.06 sitemap.xml",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{siteUrl}}/sitemap.xml"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Es un sitemap con URLs\", function () {",
+                  "  const x = pm.response.text();",
+                  "  pm.expect(x).to.include('<urlset');",
+                  "  pm.expect(x).to.include('<loc>');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.07 El código fuente (.git, .env) no se sirve",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{siteUrl}}/.env",
+            "description": "Netlify devuelve la SPA (200) para rutas desconocidas; lo que importa es que NO contenga variables ni claves secretas."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"/.env no expone un archivo de variables\", function () {",
+                  "  const body = pm.response.text();",
+                  "  pm.expect(body).to.not.match(/VITE_SUPABASE|sb_secret_|service_role/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
